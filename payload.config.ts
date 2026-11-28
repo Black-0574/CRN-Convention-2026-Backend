@@ -51,6 +51,7 @@ import { demarrerTachesPlanifiees } from './src/boutique/lib/taches';
 import { installerProduitsTest } from './src/boutique/produits-test';
 import { urlBackOffice } from './src/boutique/lib/urls';
 import { ajouterTeeShirtsGammes, appliquerHorairesDu12Decembre, kitTeeShirtAuChoix, mettreEnVenteTeeShirtsGammes, retirerTailleSTeeShirts, appliquerPrixArticlesAnnonces, installerPointsRelais, seedBoutique } from './src/boutique/seed';
+import { mentionControleAgeProduits } from './src/boutique/lib/controle-age';
 import { purgerVentesDeTest, supprimerCommandesDeTest } from './src/boutique/purge-ventes';
 
 if (process.env.BOUTIQUE_DEMO === '1' && process.env.NODE_ENV === 'production') {
@@ -171,6 +172,8 @@ export default buildConfig({
       await kitTeeShirtAuChoix(payload);
       // Taille S retirée des tee-shirts (26 novembre 2026), une fois.
       await retirerTailleSTeeShirts(payload);
+      // Pass à tranche d'âge : pièce d'identité vérifiée à l'entrée (28 novembre 2026).
+      await mentionControleAgeProduits(payload);
     } catch (err) {
       payload.logger.error(`Import initial du catalogue de la boutique échoué : ${(err as Error).message}`);
     }

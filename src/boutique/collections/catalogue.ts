@@ -210,8 +210,8 @@ export const Produits: CollectionConfig = {
     {
       type: 'row',
       fields: [
-        { name: 'ageMin', type: 'number', label: 'Âge minimal (déclaratif)', admin: { width: '50%' } },
-        { name: 'ageMax', type: 'number', label: 'Âge maximal (déclaratif)', admin: { width: '50%' } },
+        { name: 'ageMin', type: 'number', label: 'Âge minimal (vérifié à l’entrée)', admin: { width: '50%' } },
+        { name: 'ageMax', type: 'number', label: 'Âge maximal (vérifié à l’entrée)', admin: { width: '50%' } },
       ],
     },
     { name: 'badge', type: 'text', admin: { description: 'Badge sobre (ex. « Inclut le tee-shirt », « Places limitées »).' } },

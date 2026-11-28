@@ -8,11 +8,14 @@
   titulaire pour le contrôle d'identité. La lecture est en pause tant que l'agent n'a pas touché
   « Scanner le suivant » : un QR resté devant la caméra n'est jamais compté deux fois (retour du
   test du 6 novembre 2026 : sept refus « déjà utilisé » après une entrée acceptée).
+  Pass à tranche d'âge (28 novembre 2026) : verdict « Contrôle d'âge » en bleu nuit, tranche et date
+  de naissance déclarée ; l'agent vérifie la pièce d'identité puis valide l'entrée ou la refuse.
 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 type Plateforme = { code: string; nom: string; lieu: string | null; debut: string | null };
-type Resultat = { resultat?: string; erreur?: string; message?: string; titulaire?: { prenom: string; nom: string; produit: string } };
+type ControleAge = { tranche: string; dateNaissance: string | null; age: number | null; verifieLe: string | null };
+type Resultat = { resultat?: string; erreur?: string; message?: string; titulaire?: { prenom: string; nom: string; produit: string; controleAge?: ControleAge } };
 type Detecteur = { detect: (s: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
 
 const TITRES: Record<string, string> = {
@@ -21,6 +24,8 @@ const TITRES: Record<string, string> = {
   refuse_plateforme: 'Refusé — non inclus',
   refuse_annule: 'Refusé — billet annulé',
   refuse_invalide: 'Refusé — billet invalide',
+  refuse_age: 'Refusé — âge non conforme',
+  verification_age: 'Contrôle d’âge',
 };
 
 const quand = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Libreville' });
@@ -76,6 +81,12 @@ const jouer = (notes: { frequence: number; debut: number; duree: number }[], for
     osc.start(t);
     osc.stop(t + n.duree + 0.02);
   }
+};
+
+/** Contrôle d'âge demandé : une note brève, deux vibrations courtes (ni accepté ni refusé). */
+const signalerControle = (avecSon: boolean) => {
+  if (avecSon) jouer([{ frequence: 660, debut: 0, duree: 0.18 }], 'sine');
+  navigator.vibrate?.([100, 80, 100]);
 };
 
 const signaler = (accepte: boolean, avecSon: boolean) => {
@@ -167,9 +178,9 @@ export default function PageScan() {
   };
 
   /** `manuel` : saisie de l'agent, vérifiée même si le même code vient d'être lu. */
-  const verifier = useCallback(async (brut: string, manuel = false) => {
+  const verifier = useCallback(async (brut: string, manuel = false, age?: 'verifie' | 'non_conforme') => {
     const jeton = brut.trim();
-    if (!jeton || enPause.current) return;
+    if (!jeton || (enPause.current && !age)) return;
     if (!manuel && jeton === ignore.current.code && Date.now() < ignore.current.jusqua) return;
     const { plateforme: p, poste: nomPoste, son: avecSon } = reglages.current;
     enPause.current = true;
@@ -186,7 +197,7 @@ export default function PageScan() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jeton, plateforme: p, poste: nomPoste.trim() }),
+        body: JSON.stringify({ jeton, plateforme: p, poste: nomPoste.trim(), ...(age ? { age } : {}) }),
       });
       r = res.status === 401 ? { erreur: 'Session expirée : reconnectez-vous.' } : await res.json().catch(() => ({ erreur: 'Réponse illisible du serveur.' }));
     } catch {
@@ -195,7 +206,8 @@ export default function PageScan() {
     setEnCours(false);
     setResultat(r);
     if (r.resultat === 'accepte') setAcceptes((n) => n + 1);
-    signaler(r.resultat === 'accepte', avecSon);
+    if (r.resultat === 'verification_age') signalerControle(avecSon);
+    else signaler(r.resultat === 'accepte', avecSon);
   }, []);
 
   const suivant = () => {
@@ -258,6 +270,8 @@ export default function PageScan() {
 
   const seance = plateformes.find((p) => p.code === plateforme);
   const accepte = resultat?.resultat === 'accepte';
+  const controle = resultat?.resultat === 'verification_age';
+  const age = resultat?.titulaire?.controleAge;
 
   return (
     <>
@@ -376,7 +390,7 @@ export default function PageScan() {
         <div className="verdict" data-resultat={resultat.resultat ?? 'erreur'} role="alertdialog" aria-modal="true" aria-labelledby="verdict-titre" aria-describedby="verdict-detail">
           <div className="verdict__corps">
             <span className="verdict__icone" aria-hidden="true">
-              {accepte ? '✓' : '✕'}
+              {accepte ? '✓' : controle ? '?' : '✕'}
             </span>
             <p id="verdict-titre" className="verdict__titre">
               {(resultat.resultat && TITRES[resultat.resultat]) || resultat.erreur || 'Erreur'}
@@ -390,13 +404,41 @@ export default function PageScan() {
                   <p className="verdict__produit">{resultat.titulaire.produit}</p>
                 </>
               )}
+              {age && (
+                <p className="verdict__age">
+                  Pass {age.tranche}
+                  <br />
+                  {age.dateNaissance ? `Né(e) le ${age.dateNaissance}${age.age !== null ? ` — ${age.age} ans à la Convention` : ''}` : 'Date de naissance non déclarée'}
+                  {accepte && age.verifieLe && (
+                    <>
+                      <br />
+                      Âge vérifié le {quand.format(new Date(age.verifieLe))}
+                    </>
+                  )}
+                </p>
+              )}
+              {controle && <p className="verdict__consigne">Vérifiez sur la pièce d’identité le nom et la date de naissance.</p>}
               {accepte && <p className="verdict__consigne">Contrôlez la pièce d’identité.</p>}
-              {resultat.message && <p className="verdict__message">{resultat.message}</p>}
+              {resultat.message && !controle && <p className="verdict__message">{resultat.message}</p>}
             </div>
           </div>
-          <button ref={boutonSuivant} className="verdict__suivant" type="button" onClick={suivant}>
-            Scanner le suivant
-          </button>
+          {controle ? (
+            <div className="verdict__decision">
+              <button ref={boutonSuivant} className="verdict__suivant" type="button" disabled={enCours} onClick={() => verifier(dernierCode.current, true, 'verifie')}>
+                Âge vérifié — valider l’entrée
+              </button>
+              <button className="verdict__refuser" type="button" disabled={enCours} onClick={() => verifier(dernierCode.current, true, 'non_conforme')}>
+                Âge non conforme — refuser
+              </button>
+              <button className="verdict__annuler" type="button" disabled={enCours} onClick={suivant}>
+                Annuler (billet non consommé)
+              </button>
+            </div>
+          ) : (
+            <button ref={boutonSuivant} className="verdict__suivant" type="button" onClick={suivant}>
+              Scanner le suivant
+            </button>
+          )}
         </div>
       )}
     </>

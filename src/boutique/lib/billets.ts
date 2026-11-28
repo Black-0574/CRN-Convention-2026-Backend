@@ -43,6 +43,8 @@ export interface DonneesBillet {
   produit: string;
   seances: { nom: string; quand: string; lieu: string }[];
   tailleTeeShirt?: string;
+  /** Pass réservé à une tranche d'âge : tranche et date de naissance déclarée (controle-age.ts). */
+  controleAge?: string;
 }
 
 export async function genererBilletPdf(b: DonneesBillet): Promise<Uint8Array> {
@@ -74,7 +76,8 @@ export async function genererBilletPdf(b: DonneesBillet): Promise<Uint8Array> {
     page.drawText(pdfTexte('6 – 13 décembre 2026 · Libreville'), { x: marge, y: height - 47, size: 8.5, font: sans, color: rgb(0.85, 0.77, 0.54) });
     y = height - 84;
   }
-  const seancesMax = bandeau ? 4 : 7;
+  // Une séance de moins quand la ligne du contrôle d'âge est imprimée : le kit reste au-dessus du pied.
+  const seancesMax = (bandeau ? 4 : 7) - (b.controleAge ? 1 : 0);
 
 
   page.drawText(pdfTexte(b.produit), { x: marge, y, size: 12, font: sansGras, color: BLEU_NUIT, maxWidth: width - 2 * marge });
@@ -82,6 +85,10 @@ export async function genererBilletPdf(b: DonneesBillet): Promise<Uint8Array> {
   page.drawText(pdfTexte(b.titulaire), { x: marge, y, size: 13, font: serif, color: NOIR });
   y -= 12;
   page.drawText(pdfTexte(`Billet n° ${b.numeroBillet}`), { x: marge, y, size: 8, font: sans, color: GRIS });
+  if (b.controleAge) {
+    y -= 11;
+    page.drawText(pdfTexte(b.controleAge), { x: marge, y, size: 7.5, font: sansGras, color: BLEU_NUIT, maxWidth: width - 2 * marge });
+  }
 
   const qr = await QRCode.toBuffer(b.jeton, { errorCorrectionLevel: 'M', margin: 1, width: 360, color: { dark: '#101010', light: '#FFFFFF' } });
   const image = await doc.embedPng(qr);

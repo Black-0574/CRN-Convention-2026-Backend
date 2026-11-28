@@ -273,6 +273,59 @@ body {
   color: var(--blanc);
 }
 
+/* Contrôle d'âge (28 novembre 2026) : ni vert ni rouge, bleu nuit de la charte, en attente de la
+   décision de l'agent. */
+.verdict[data-resultat='verification_age'] {
+  background: var(--bleu-nuit);
+  color: var(--blanc);
+}
+
+.verdict__age {
+  margin-top: 8px !important;
+  padding: 12px 16px;
+  border: 2px solid currentColor;
+  border-radius: 14px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.verdict__decision {
+  display: grid;
+  gap: 12px;
+}
+
+.verdict__refuser,
+.verdict__annuler {
+  width: 100%;
+  min-height: 64px;
+  border: 3px solid var(--blanc);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--blanc);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.verdict__annuler {
+  min-height: 48px;
+  border: 0;
+  font-size: 18px;
+  text-decoration: underline;
+}
+
+.verdict__decision button:disabled {
+  opacity: 0.6;
+}
+
+.verdict__refuser:focus-visible,
+.verdict__annuler:focus-visible {
+  outline: 4px solid var(--or-lumiere);
+  outline-offset: 3px;
+}
+
 .verdict__corps {
   display: grid;
   justify-items: center;

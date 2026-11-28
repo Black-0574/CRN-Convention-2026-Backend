@@ -257,6 +257,14 @@ export const Titulaires: CollectionConfig = {
       ],
     },
     { name: 'dateNaissance', type: 'text', label: 'Date de naissance (déclarée)' },
+    // Pass à tranche d'âge (28 novembre 2026) : âge vérifié sur pièce d'identité au premier scan.
+    {
+      type: 'row',
+      fields: [
+        dateHeure('ageVerifieLe', 'Âge vérifié à l’entrée le', { admin: { readOnly: true, width: '50%' } }),
+        { name: 'ageVerifiePar', type: 'text', label: 'Âge vérifié par (agent, poste)', admin: { readOnly: true, width: '50%' } },
+      ],
+    },
     { name: 'tailleTeeShirt', type: 'text', label: 'Taille du tee-shirt du kit' },
     { name: 'empreinteJeton', type: 'text', unique: true, index: true, admin: { hidden: true } },
     // Billet PDF régénéré (fichier perdu, 26 novembre 2026) : empreintes des QR codes précédents,
@@ -310,6 +318,7 @@ export const Scans: CollectionConfig = {
         { label: 'Refusé — plateforme non incluse', value: 'refuse_plateforme' },
         { label: 'Refusé — droit annulé', value: 'refuse_annule' },
         { label: 'Refusé — billet invalide', value: 'refuse_invalide' },
+        { label: 'Refusé — âge non conforme', value: 'refuse_age' },
       ],
     },
     { name: 'poste', type: 'text', required: true },

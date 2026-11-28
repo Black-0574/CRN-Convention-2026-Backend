@@ -14,6 +14,7 @@ import { urlBackOffice, urlSuivi } from './urls';
 import { convertir } from './ventes';
 import { echapper, gabarit, messagerie, type Courriel } from './messagerie';
 import type { SaisieTitulaire } from './ventes';
+import { mentionBillet, trancheAge, type Tranche } from './controle-age';
 
 const quand = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Libreville' });
 
@@ -44,6 +45,7 @@ async function emettreBillet(
   plateformes: Plateforme[],
   t: SaisieTitulaire,
   numeroBillet: string,
+  tranche: Tranche | null,
 ): Promise<BilletEmis> {
   const jeton = creerJeton(secretBillets());
   const pdf = await genererBilletPdf({
@@ -53,6 +55,7 @@ async function emettreBillet(
     produit: libelle,
     seances: plateformes.map((p) => ({ nom: p.nom, quand: p.debut ? quand.format(new Date(p.debut)) : 'date à annoncer', lieu: p.lieu || 'lieu à annoncer' })),
     ...(t.tailleTeeShirt ? { tailleTeeShirt: t.tailleTeeShirt } : {}),
+    ...(tranche ? { controleAge: mentionBillet(tranche, t.dateNaissance) } : {}),
   });
   const fichier = await enregistrerBillet(numeroBillet, pdf);
   const titulaire = await payload.create({
@@ -90,7 +93,9 @@ export async function regenererBillet(payload: Payload, titulaireId: number): Pr
   const varianteId = Number(t.variante);
   const commande = (await payload.findByID({ collection: 'commandes', id: Number(t.commande), depth: 0 })) as Commande;
   const ligne = (commande.lignes ?? []).find((l) => !l.kitDe && Number(l.variante) === varianteId);
-  const produit = ligne?.libelle ?? ((await payload.findByID({ collection: 'produits', id: produitId, depth: 0 })) as Produit).nom;
+  const fiche = (await payload.findByID({ collection: 'produits', id: produitId, depth: 0 })) as Produit;
+  const produit = ligne?.libelle ?? fiche.nom;
+  const tranche = trancheAge(fiche);
   const plateformes = await plateformesDe(payload, produitId, varianteId);
   const jeton = creerJeton(secretBillets());
   const pdf = await genererBilletPdf({
@@ -100,6 +105,7 @@ export async function regenererBillet(payload: Payload, titulaireId: number): Pr
     produit,
     seances: plateformes.map((p) => ({ nom: p.nom, quand: p.debut ? quand.format(new Date(p.debut)) : 'date à annoncer', lieu: p.lieu || 'lieu à annoncer' })),
     ...(t.tailleTeeShirt ? { tailleTeeShirt: t.tailleTeeShirt } : {}),
+    ...(tranche ? { controleAge: mentionBillet(tranche, t.dateNaissance) } : {}),
   });
   const fichier = await enregistrerBillet(t.numeroBillet, pdf);
   const precedentes = [t.empreintesPrecedentes, t.empreinteJeton].filter(Boolean).join(',');
@@ -152,7 +158,7 @@ export async function emettre(payload: Payload, commandeId: number): Promise<voi
     const rangLigne = rangPanier;
     for (const t of saisis.filter((s) => s.ligne === rangLigne)) {
       rang += 1;
-      billets.push(await emettreBillet(payload, commande, ligne.libelle, produit.id, varianteId, plateformes, t, `${commande.numero}-${String(rang).padStart(2, '0')}`));
+      billets.push(await emettreBillet(payload, commande, ligne.libelle, produit.id, varianteId, plateformes, t, `${commande.numero}-${String(rang).padStart(2, '0')}`, trancheAge(produit)));
     }
   }
 
@@ -207,7 +213,7 @@ export async function rattraperBilletsManquants(payload: Payload): Promise<void>
           continue;
         }
         rang += 1;
-        nouveaux.push(await emettreBillet(payload, commande, ligne.libelle, produit.id, varianteId, await plateformesDe(payload, produit.id, varianteId), t, `${commande.numero}-${String(rang).padStart(2, '0')}`));
+        nouveaux.push(await emettreBillet(payload, commande, ligne.libelle, produit.id, varianteId, await plateformesDe(payload, produit.id, varianteId), t, `${commande.numero}-${String(rang).padStart(2, '0')}`, trancheAge(produit)));
       }
     }
     if (nouveaux.length) {

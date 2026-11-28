@@ -10,6 +10,7 @@ import * as migration_20261111_125443_actualites_article_visuel from './20261111
 import * as migration_20261116_140909_caisse_especes from './20261116_140909_caisse_especes';
 import * as migration_20261126_195023_billets_empreintes_precedentes from './20261126_195023_billets_empreintes_precedentes';
 import * as migration_20261128_103312_paiement_code_marchand from './20261128_103312_paiement_code_marchand';
+import * as migration_20261128_182707_controle_age_entree from './20261128_182707_controle_age_entree';
 
 export const migrations = [
   {
@@ -70,6 +71,11 @@ export const migrations = [
   {
     up: migration_20261128_103312_paiement_code_marchand.up,
     down: migration_20261128_103312_paiement_code_marchand.down,
-    name: '20261128_103312_paiement_code_marchand'
+    name: '20261128_103312_paiement_code_marchand',
+  },
+  {
+    up: migration_20261128_182707_controle_age_entree.up,
+    down: migration_20261128_182707_controle_age_entree.down,
+    name: '20261128_182707_controle_age_entree'
   },
 ];

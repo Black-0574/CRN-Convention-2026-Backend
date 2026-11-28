@@ -365,10 +365,12 @@ export const endpoints: Endpoint[] = [
     method: 'post',
     handler: async (req) => {
       if (!autorise(req, 'com_boutique', 'operations')) return erreur('Accès réservé à la COM Boutique et au responsable des opérations.', 401);
-      const corps = await corpsJson<{ jeton?: string; plateforme?: string; poste?: string }>(req);
+      const corps = await corpsJson<{ jeton?: string; plateforme?: string; poste?: string; age?: string }>(req);
       if (!corps?.jeton || !corps.plateforme || !corps.poste) return erreur('Jeton, plateforme et poste requis.');
+      // Décision de l'agent sur un pass à tranche d'âge (28 novembre 2026).
+      const age = corps.age === 'verifie' || corps.age === 'non_conforme' ? corps.age : undefined;
       try {
-        return json(await scanner(req.payload, { jeton: corps.jeton, plateformeCode: corps.plateforme, poste: corps.poste, agentId: Number(req.user!.id) }));
+        return json(await scanner(req.payload, { jeton: corps.jeton, plateformeCode: corps.plateforme, poste: corps.poste, agentId: Number(req.user!.id), agentNom: [(req.user as { prenom?: string | null }).prenom, (req.user as { nom?: string | null }).nom].filter(Boolean).join(' ') || req.user!.email, ...(age ? { age } : {}) }));
       } catch (e) {
         return erreur((e as Error).message);
       }

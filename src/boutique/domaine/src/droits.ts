@@ -22,7 +22,11 @@ export type ResultatScan =
   | 'refuse_deja_utilise'
   | 'refuse_plateforme'
   | 'refuse_annule'
-  | 'refuse_invalide';
+  | 'refuse_invalide'
+  // Pass à tranche d'âge (28 novembre 2026) : âge à confirmer par l'agent avant l'entrée (non journalisé),
+  // puis refus si l'âge ne correspond pas (journalisé, droit non consommé).
+  | 'verification_age'
+  | 'refuse_age';
 
 export interface Scan {
   plateforme: string;
