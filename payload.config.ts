@@ -51,7 +51,7 @@ import { demarrerTachesPlanifiees } from './src/boutique/lib/taches';
 import { installerProduitsTest } from './src/boutique/produits-test';
 import { urlBackOffice } from './src/boutique/lib/urls';
 import { ajouterTeeShirtsGammes, appliquerHorairesDu12Decembre, kitTeeShirtAuChoix, mettreEnVenteTeeShirtsGammes, retirerTailleSTeeShirts, appliquerPrixArticlesAnnonces, installerPointsRelais, seedBoutique } from './src/boutique/seed';
-import { purgerVentesDeTest } from './src/boutique/purge-ventes';
+import { purgerVentesDeTest, supprimerCommandesDeTest } from './src/boutique/purge-ventes';
 
 if (process.env.BOUTIQUE_DEMO === '1' && process.env.NODE_ENV === 'production') {
   throw new Error('BOUTIQUE_DEMO=1 est réservé au développement local : refusé en production.');
@@ -181,6 +181,12 @@ export default buildConfig({
         await purgerVentesDeTest(payload);
       } catch (err) {
         payload.logger.error(`Purge des ventes de test interrompue : ${(err as Error).message}`);
+      }
+      // Commandes de test (produits à 200 F CFA et CRN-7GN6AT5, 28 novembre 2026), une seule fois.
+      try {
+        await supprimerCommandesDeTest(payload);
+      } catch (err) {
+        payload.logger.error(`Suppression des commandes de test interrompue : ${(err as Error).message}`);
       }
     }
     try {
