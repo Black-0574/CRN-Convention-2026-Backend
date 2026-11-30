@@ -305,6 +305,9 @@ const ACTIONS: Record<Role, { href: string; texte: string }[]> = {
     { href: '/caisse', texte: 'Ouvrir la caisse' },
     { href: '/admin/collections/commandes', texte: 'Commandes' },
     { href: '/scan', texte: 'Ouvrir le contrôle d’accès' },
+    // Préventes ouvertes au responsable des opérations (Commanditaire, 30 novembre 2026).
+    { href: '/preventes', texte: 'Enregistrer des préventes' },
+    { href: '/procedures/procedure-preventes-envoi-billets.docx', texte: 'Procédure préventes (Word)' },
   ],
   comptabilite: [{ href: '/api/boutique/exports/ventes.csv', texte: 'Exporter les ventes' }],
 };

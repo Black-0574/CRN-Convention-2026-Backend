@@ -425,7 +425,7 @@ export const endpoints: Endpoint[] = [
     path: '/boutique/preventes/options',
     method: 'get',
     handler: async (req) => {
-      if (!autorise(req, 'com_boutique')) return erreur('Accès réservé à l’administrateur et à la COM Boutique.', 401);
+      if (!autorise(req, 'com_boutique', 'operations')) return erreur('Accès réservé à l’administrateur, à la COM Boutique et au responsable des opérations.', 401);
       return json(await optionsPreventes(req.payload));
     },
   },
@@ -433,7 +433,7 @@ export const endpoints: Endpoint[] = [
     path: '/boutique/preventes',
     method: 'post',
     handler: async (req) => {
-      if (!autorise(req, 'com_boutique')) return erreur('Accès réservé à l’administrateur et à la COM Boutique.', 401);
+      if (!autorise(req, 'com_boutique', 'operations')) return erreur('Accès réservé à l’administrateur, à la COM Boutique et au responsable des opérations.', 401);
       const corps = await corpsJson<SaisiePrevente>(req);
       if (!corps) return erreur('Saisie invalide.');
       try {
