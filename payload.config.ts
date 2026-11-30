@@ -25,7 +25,7 @@ import { publierAppelCandidatures } from './src/seed/appel-candidatures';
 import { appliquerLieuDu13Decembre } from './src/seed/lieu-13-decembre';
 import { appliquerCorrectionsDu23Novembre } from './src/seed/programme-23-novembre';
 import { appliquerNomFemme2Fois } from './src/seed/nom-femme-2-fois';
-import { rattraperBilletsManquants } from './src/boutique/lib/emission';
+import { ajouterProgrammeAuxBillets, rattraperBilletsManquants } from './src/boutique/lib/emission';
 import { rattraperEncaissementsManuels } from './src/boutique/lib/especes';
 import { completerPhotosArtistes, completerProfilsOrateurs, organiserOrateurs, seedFromContent } from './src/seed/seed-from-content';
 // CRN Boutique, intégrée au back-office : catalogue, ventes, billets, contrôle d'accès (le site
@@ -191,6 +191,11 @@ export default buildConfig({
       } catch (err) {
         payload.logger.error(`Suppression des commandes de test interrompue : ${(err as Error).message}`);
       }
+      // Billets déjà émis : programme complet des séances en page 2 (30 novembre 2026), une seule
+      // fois, sans bloquer le démarrage.
+      void ajouterProgrammeAuxBillets(payload).catch((err) =>
+        payload.logger.error(`Programme complet des billets non ajouté : ${(err as Error).message}`),
+      );
     }
     try {
       // Changement de lieu du 13 décembre (11 novembre 2026) : « Lieu à déterminer » et communiqué.

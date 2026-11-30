@@ -357,7 +357,7 @@ export const endpoints: Endpoint[] = [
     handler: async (req) => {
       if (!autorise(req, 'com_boutique', 'operations')) return erreur('Accès réservé à la COM Boutique et au responsable des opérations.', 401);
       const { docs } = await req.payload.find({ collection: 'plateformes', limit: 500, depth: 0, sort: 'debut', pagination: false });
-      return json(docs.map((p) => ({ code: p.code, nom: p.nom, lieu: p.lieu ?? null, debut: p.debut ?? null })));
+      return json(docs.map((p) => ({ code: p.code, nom: p.nom, lieu: p.lieu ?? null, debut: p.debut ?? null, fin: p.fin ?? null })));
     },
   },
   {

@@ -621,3 +621,55 @@ a.bouton {
 .caisse__code-marchand p {
   margin: 0;
 }
+
+/* Séance du moment (30 novembre 2026) : état de la séance choisie et proposition de la bonne séance. */
+.contexte__horaire {
+  color: var(--blanc);
+}
+
+.contexte__horaire[data-alerte] {
+  font-weight: 700;
+  color: var(--or-lumiere);
+}
+
+.reglages__note {
+  display: block;
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--gris);
+}
+
+.reglages__note[data-alerte] {
+  font-weight: 700;
+  color: var(--noir);
+}
+
+.seance-proposee {
+  margin-bottom: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--or);
+  color: var(--noir);
+}
+
+.seance-proposee p {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.seance-proposee__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seance-proposee .bouton {
+  background: var(--bleu-nuit);
+  color: var(--blanc);
+}
+
+.seance-proposee .bouton--secondaire {
+  background: var(--ivoire);
+  color: var(--bleu-nuit);
+}

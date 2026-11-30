@@ -1,6 +1,8 @@
 /**
  * Billet PDF d'un titulaire (format A6) : bandeau bleu nuit, nom du titulaire, produit, séances
- * ouvertes, QR code du jeton signé (aucune donnée personnelle dans le QR). Polices standard PDF
+ * ouvertes, QR code du jeton signé (aucune donnée personnelle dans le QR). Pass à plusieurs
+ * séances (30 novembre 2026) : quand toutes ne tiennent pas en page 1, une page 2 donne le
+ * programme complet, jour par jour, avec l'heure et le lieu de chaque séance. Polices standard PDF
  * (Helvetica / Times) : lisibles partout, sans fichier de police à embarquer.
  *
  * Liens de téléchargement signés (HMAC) avec date d'expiration ; vérifiés à temps constant.
@@ -8,7 +10,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, type PDFFont, rgb, StandardFonts } from 'pdf-lib';
 import QRCode from 'qrcode';
 
 import { CHEMIN_BANDEAU } from './urls';
@@ -41,7 +43,8 @@ export interface DonneesBillet {
   jeton: string;
   titulaire: string;
   produit: string;
-  seances: { nom: string; quand: string; lieu: string }[];
+  /** `debut` (instant ISO) : classement par jour du programme complet (page 2). */
+  seances: { nom: string; quand: string; lieu: string; debut?: string | null }[];
   tailleTeeShirt?: string;
   /** Pass réservé à une tranche d'âge : tranche et date de naissance déclarée (controle-age.ts). */
   controleAge?: string;
@@ -108,7 +111,7 @@ export async function genererBilletPdf(b: DonneesBillet): Promise<Uint8Array> {
   }
   if (b.seances.length > seancesMax) {
     y -= 11;
-    page.drawText(pdfTexte(`… et ${b.seances.length - seancesMax} autres séances`), { x: marge, y, size: 7, font: sans, color: GRIS });
+    page.drawText(pdfTexte(`… et ${b.seances.length - seancesMax} autres séances : programme complet en page 2`), { x: marge, y, size: 7, font: sansGras, color: GRIS });
   }
   if (b.tailleTeeShirt) {
     y -= 13;
@@ -119,7 +122,82 @@ export async function genererBilletPdf(b: DonneesBillet): Promise<Uint8Array> {
   page.drawText(pdfTexte('Billet nominatif et non transférable. QR code scanné à chaque entrée ;'), { x: marge, y: 17, size: 6.5, font: sans, color: GRIS });
   page.drawText(pdfTexte('pièce d’identité au nom du titulaire exigée. Aucun accès verbal.'), { x: marge, y: 8, size: 6.5, font: sans, color: GRIS });
 
+  if (b.seances.length > seancesMax) programmeComplet(doc, b, { serif, sans, sansGras });
+
   return doc.save();
+}
+
+const jourFr = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Libreville' });
+const heureFr = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Libreville' });
+/** « 09:15 » → « 9 h 15 » (typographie française). */
+const heureTexte = (d: Date) => heureFr.format(d).replace(/^0?(\d+):(\d+)$/, '$1 h $2');
+
+type Polices = { serif: PDFFont; sans: PDFFont; sansGras: PDFFont };
+
+/**
+ * Page 2 (et suivantes si besoin) : toutes les séances du billet, classées par jour et par heure.
+ * Le jour figure en titre : la mention « (8 déc.) » des noms de séance est retirée.
+ */
+function programmeComplet(doc: PDFDocument, b: DonneesBillet, { serif, sans, sansGras }: Polices) {
+  const marge = 18;
+  const triees = [...b.seances].sort((x, y) => (x.debut ? Date.parse(x.debut) : Infinity) - (y.debut ? Date.parse(y.debut) : Infinity));
+  const jours: { titre: string; seances: typeof triees }[] = [];
+  for (const s of triees) {
+    const brut = s.debut ? jourFr.format(new Date(s.debut)) : 'Date à annoncer';
+    const titre = brut.charAt(0).toUpperCase() + brut.slice(1);
+    const dernier = jours[jours.length - 1];
+    if (dernier?.titre === titre) dernier.seances.push(s);
+    else jours.push({ titre, seances: [s] });
+  }
+
+  let page = doc.addPage([297.6, 419.5]);
+  let { width, height } = page.getSize();
+  let y = 0;
+  const entete = (suite: boolean) => {
+    page.drawRectangle({ x: 0, y: height - 40, width, height: 40, color: BLEU_PROFOND });
+    page.drawRectangle({ x: 0, y: height - 43, width, height: 3, color: OR });
+    page.drawText(pdfTexte(suite ? 'Vos séances (suite)' : 'Vos séances'), { x: marge, y: height - 26, size: 13, font: serif, color: rgb(1, 1, 1) });
+    page.drawText(pdfTexte(`${b.titulaire} · ${b.produit} · Billet n° ${b.numeroBillet}`), { x: marge, y: height - 56, size: 7.5, font: sans, color: GRIS, maxWidth: width - 2 * marge });
+    y = height - 64;
+  };
+  const piedEtSuite = () => {
+    page.drawRectangle({ x: 0, y: 0, width, height: 30, color: rgb(0xf7 / 255, 0xf5 / 255, 0xf0 / 255) });
+    page.drawText(pdfTexte('Présentez le QR code de la page 1 à l’entrée de chaque séance.'), { x: marge, y: 17, size: 6.5, font: sans, color: GRIS });
+    page.drawText(pdfTexte('Chaque séance n’est accessible qu’une fois avec ce billet.'), { x: marge, y: 8, size: 6.5, font: sans, color: GRIS });
+  };
+  const place = (h: number) => {
+    if (y - h >= 38) return;
+    piedEtSuite();
+    page = doc.addPage([297.6, 419.5]);
+    ({ width, height } = page.getSize());
+    entete(true);
+  };
+
+  entete(false);
+  const colonne = marge + 34;
+  const largeur = width - colonne - marge;
+  for (const jour of jours) {
+    place(30);
+    y -= 16;
+    page.drawText(pdfTexte(jour.titre), { x: marge, y, size: 9, font: sansGras, color: BLEU_NUIT });
+    page.drawRectangle({ x: marge, y: y - 4, width: width - 2 * marge, height: 0.6, color: OR });
+    y -= 4;
+    for (const s of jour.seances) {
+      const nom = pdfTexte(s.nom.replace(/\s*\(\d{1,2}\s*déc\.?\)\s*$/, ''));
+      const lieu = pdfTexte(s.lieu ? ` · ${s.lieu}` : '');
+      const tient = sans.widthOfTextAtSize(nom + lieu, 7.5) <= largeur;
+      place(tient ? 12 : 22);
+      y -= 12;
+      if (s.debut) page.drawText(pdfTexte(heureTexte(new Date(s.debut))), { x: marge, y, size: 7.5, font: sansGras, color: NOIR });
+      page.drawText(nom, { x: colonne, y, size: 7.5, font: sans, color: NOIR });
+      if (lieu && tient) page.drawText(lieu, { x: colonne + sans.widthOfTextAtSize(nom, 7.5), y, size: 7.5, font: sans, color: GRIS });
+      else if (lieu) {
+        y -= 10;
+        page.drawText(pdfTexte(s.lieu), { x: colonne, y, size: 7, font: sans, color: GRIS });
+      }
+    }
+  }
+  piedEtSuite();
 }
 
 export async function enregistrerBillet(numeroBillet: string, pdf: Uint8Array): Promise<string> {

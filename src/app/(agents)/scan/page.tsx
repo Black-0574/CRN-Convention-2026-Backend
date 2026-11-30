@@ -10,10 +10,16 @@
   test du 6 novembre 2026 : sept refus « déjà utilisé » après une entrée acceptée).
   Pass à tranche d'âge (28 novembre 2026) : verdict « Contrôle d'âge » en bleu nuit, tranche et date
   de naissance déclarée ; l'agent vérifie la pièce d'identité puis valide l'entrée ou la refuse.
+  Pass à plusieurs séances (30 novembre 2026) : chaque scan consomme le droit de la séance choisie.
+  À l'ouverture, la séance du moment (d'après l'heure) est choisie d'office ; ensuite, si l'heure
+  avance et que l'agent est resté sur une autre séance, un bandeau propose de passer à la bonne.
+  L'état de la séance (en cours, commence à…, hors horaire) reste affiché en tête.
 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-type Plateforme = { code: string; nom: string; lieu: string | null; debut: string | null };
+import { etatSeance, seancesDuMoment } from '../../../boutique/domaine/src/seances.ts';
+
+type Plateforme = { code: string; nom: string; lieu: string | null; debut: string | null; fin: string | null };
 type ControleAge = { tranche: string; dateNaissance: string | null; age: number | null; verifieLe: string | null };
 type Resultat = { resultat?: string; erreur?: string; message?: string; titulaire?: { prenom: string; nom: string; produit: string; controleAge?: ControleAge } };
 type Detecteur = { detect: (s: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
@@ -31,6 +37,29 @@ const TITRES: Record<string, string> = {
 const quand = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Libreville' });
 
 /** « Concert VIP — Église Centrale, dim. 13 déc., 17:00 » : la séance, son site et son heure (Libreville). */
+const heure = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Libreville' });
+
+/** Fin effective d'une séance (3 heures après le début si la fin n'est pas renseignée). */
+const finDe = (p: Plateforme) => (p.fin ? new Date(p.fin) : new Date(Date.parse(p.debut!) + 3 * 60 * 60 * 1000));
+
+/** État de la séance choisie, affiché en tête ; `alerte` quand l'heure ne correspond pas. */
+function horaire(p: Plateforme, maintenant: Date): { texte: string; alerte: boolean } {
+  switch (etatSeance(p, maintenant)) {
+    case 'en_cours':
+      return { texte: `En cours (jusqu’à ${heure.format(finDe(p))})`, alerte: false };
+    case 'bientot':
+      return { texte: `Commence à ${heure.format(new Date(p.debut!))}`, alerte: false };
+    case 'vient_de_finir':
+      return { texte: `Terminée à ${heure.format(finDe(p))} (retardataires)`, alerte: false };
+    case 'plus_tard':
+      return { texte: `Hors horaire : prévue le ${quand.format(new Date(p.debut!))}`, alerte: true };
+    case 'passee':
+      return { texte: `Hors horaire : terminée le ${quand.format(finDe(p))}`, alerte: true };
+    default:
+      return { texte: 'Horaire à annoncer', alerte: false };
+  }
+}
+
 const libellePlateforme = (p: Plateforme) =>
   [p.nom, [p.lieu ?? 'lieu à annoncer', p.debut ? quand.format(new Date(p.debut)) : null].filter(Boolean).join(', ')].join(' — ');
 
@@ -110,6 +139,11 @@ export default function PageScan() {
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [son, setSon] = useState(true);
   const [acceptes, setAcceptes] = useState(0);
+  // Heure courante (rafraîchie toutes les 30 s) : séance du moment et état de la séance choisie.
+  const [maintenant, setMaintenant] = useState(() => new Date());
+  // Séance proposée que l'agent a choisi d'ignorer (« Rester sur… ») : plus proposée.
+  const [ecartee, setEcartee] = useState('');
+  const [choixAuto, setChoixAuto] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const champPoste = useRef<HTMLInputElement>(null);
   const boutonSuivant = useRef<HTMLButtonElement>(null);
@@ -132,9 +166,19 @@ export default function PageScan() {
       .then((m: { user?: { seanceScan?: { code?: string } | null; posteScan?: string | null } } | null) => m?.user)
       .catch(() => undefined);
     const memo = lire('crn-scan-plateforme') || profil?.seanceScan?.code || '';
-    setPlateforme(liste.some((p) => p.code === memo) ? memo : (liste[0]?.code ?? ''));
+    // Séance du moment d'abord : la séance mémorisée (veille, classe précédente) ne l'emporte que
+    // si elle est elle-même du moment, ou s'il n'y a aucune séance à cette heure.
+    const moment = seancesDuMoment(liste, new Date());
+    const auto = moment.length > 0 && !moment.some((p) => p.code === memo);
+    setChoixAuto(auto);
+    setPlateforme(auto ? moment[0]!.code : liste.some((p) => p.code === memo) ? memo : (liste[0]?.code ?? ''));
     if (!lire('crn-scan-poste') && profil?.posteScan) setPoste(profil.posteScan);
     setEtat('poste');
+  }, []);
+
+  useEffect(() => {
+    const minuterie = setInterval(() => setMaintenant(new Date()), 30_000);
+    return () => clearInterval(minuterie);
   }, []);
 
   useEffect(() => {
@@ -269,6 +313,14 @@ export default function PageScan() {
   };
 
   const seance = plateformes.find((p) => p.code === plateforme);
+  const horaireSeance = seance ? horaire(seance, maintenant) : null;
+  const moment = seancesDuMoment(plateformes, maintenant);
+  const proposee = moment.length > 0 && !moment.some((p) => p.code === plateforme) && moment[0]!.code !== ecartee ? moment[0]! : null;
+  const choisir = (code: string, auto = false) => {
+    setPlateforme(code);
+    ecrire('crn-scan-plateforme', code);
+    setChoixAuto(auto);
+  };
   const accepte = resultat?.resultat === 'accepte';
   const controle = resultat?.resultat === 'verification_age';
   const age = resultat?.titulaire?.controleAge;
@@ -310,6 +362,11 @@ export default function PageScan() {
                 <span>
                   {poste.trim() || 'Poste à nommer'} · {acceptes} entrée{acceptes > 1 ? 's' : ''} acceptée{acceptes > 1 ? 's' : ''}
                 </span>
+                {horaireSeance && (
+                  <span className="contexte__horaire" data-alerte={horaireSeance.alerte || undefined}>
+                    {horaireSeance.texte}
+                  </span>
+                )}
               </div>
               <div className="contexte__actions">
                 <button className="bouton bouton--petit bouton--secondaire" type="button" onClick={changerSon} aria-pressed={son}>
@@ -321,16 +378,30 @@ export default function PageScan() {
               </div>
             </div>
           )}
+          {proposee && (
+            <div className="seance-proposee" role="alert">
+              <p>
+                {etatSeance(proposee, maintenant) === 'en_cours' ? 'Séance en cours' : etatSeance(proposee, maintenant) === 'bientot' ? 'Séance suivante' : 'Séance qui vient de finir'} :{' '}
+                <strong>{proposee.nom}</strong>
+                {proposee.debut ? ` (${heure.format(new Date(proposee.debut))})` : ''}. Vous contrôlez : {seance?.nom ?? 'aucune séance'}.
+              </p>
+              <div className="seance-proposee__actions">
+                <button className="bouton bouton--petit" type="button" onClick={() => choisir(proposee.code, true)}>
+                  Passer à cette séance
+                </button>
+                <button className="bouton bouton--petit bouton--secondaire" type="button" onClick={() => setEcartee(proposee.code)}>
+                  Rester sur la séance actuelle
+                </button>
+              </div>
+            </div>
+          )}
           <div className="carte-scan">
             <div className="reglages" hidden={camera && !reglagesOuverts}>
               <label>
                 Séance et site
                 <select
                   value={plateforme}
-                  onChange={(e) => {
-                    setPlateforme(e.target.value);
-                    ecrire('crn-scan-plateforme', e.target.value);
-                  }}
+                  onChange={(e) => choisir(e.target.value)}
                 >
                   {plateformes.map((p) => (
                     <option key={p.code} value={p.code}>
@@ -338,6 +409,8 @@ export default function PageScan() {
                     </option>
                   ))}
                 </select>
+                {choixAuto && seance && <small className="reglages__note">Séance choisie d’après l’heure : vérifiez-la.</small>}
+                {!camera && horaireSeance?.alerte && <small className="reglages__note" data-alerte>{horaireSeance.texte}</small>}
               </label>
               <label>
                 Poste

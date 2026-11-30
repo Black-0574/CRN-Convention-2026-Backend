@@ -18,6 +18,10 @@ import { mentionBillet, trancheAge, type Tranche } from './controle-age';
 
 const quand = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Libreville' });
 
+/** Séances imprimées sur le billet ; `debut` classe le programme complet par jour (page 2). */
+const seancesDe = (plateformes: Plateforme[]) =>
+  plateformes.map((p) => ({ nom: p.nom, quand: p.debut ? quand.format(new Date(p.debut)) : 'date à annoncer', lieu: p.lieu || 'lieu à annoncer', debut: p.debut ?? null }));
+
 const secretBillets = () => {
   const s = process.env.BILLETS_SECRET ?? '';
   if (s.length < 32) throw new Error('BILLETS_SECRET manquant ou trop court (32 caractères minimum).');
@@ -53,7 +57,7 @@ async function emettreBillet(
     jeton,
     titulaire: `${t.prenom} ${t.nom}`,
     produit: libelle,
-    seances: plateformes.map((p) => ({ nom: p.nom, quand: p.debut ? quand.format(new Date(p.debut)) : 'date à annoncer', lieu: p.lieu || 'lieu à annoncer' })),
+    seances: seancesDe(plateformes),
     ...(t.tailleTeeShirt ? { tailleTeeShirt: t.tailleTeeShirt } : {}),
     ...(tranche ? { controleAge: mentionBillet(tranche, t.dateNaissance) } : {}),
   });
@@ -87,7 +91,7 @@ async function emettreBillet(
  * billet est régénéré avec un nouveau QR code. L'empreinte de l'ancien est conservée dans
  * `empreintesPrecedentes` : un billet déjà téléchargé reste accepté au contrôle d'accès.
  */
-export async function regenererBillet(payload: Payload, titulaireId: number): Promise<Uint8Array> {
+export async function regenererBillet(payload: Payload, titulaireId: number, motif = 'PDF introuvable'): Promise<Uint8Array> {
   const t = (await payload.findByID({ collection: 'titulaires', id: titulaireId, depth: 0 })) as Titulaire;
   const produitId = Number(t.produit);
   const varianteId = Number(t.variante);
@@ -103,15 +107,49 @@ export async function regenererBillet(payload: Payload, titulaireId: number): Pr
     jeton,
     titulaire: `${t.prenom} ${t.nom}`,
     produit,
-    seances: plateformes.map((p) => ({ nom: p.nom, quand: p.debut ? quand.format(new Date(p.debut)) : 'date à annoncer', lieu: p.lieu || 'lieu à annoncer' })),
+    seances: seancesDe(plateformes),
     ...(t.tailleTeeShirt ? { tailleTeeShirt: t.tailleTeeShirt } : {}),
     ...(tranche ? { controleAge: mentionBillet(tranche, t.dateNaissance) } : {}),
   });
   const fichier = await enregistrerBillet(t.numeroBillet, pdf);
   const precedentes = [t.empreintesPrecedentes, t.empreinteJeton].filter(Boolean).join(',');
   await payload.update({ collection: 'titulaires', id: t.id, data: { empreinteJeton: empreinteJeton(jeton), empreintesPrecedentes: precedentes, fichierBillet: fichier } });
-  payload.logger.warn(`Billet ${t.numeroBillet} : PDF introuvable, régénéré (QR code précédent toujours accepté).`);
+  payload.logger.warn(`Billet ${t.numeroBillet} : ${motif}, régénéré (QR code précédent toujours accepté).`);
   return pdf;
+}
+
+/**
+ * Programme complet des séances (30 novembre 2026) : les billets émis avant l'ajout de la page 2
+ * ne listaient que les premières séances (« … et N autres séances »). Une seule fois (journal des
+ * actions), le PDF des billets qui ouvrent plus de 3 séances est régénéré avec la page 2 ; les
+ * liens de téléchargement déjà envoyés donnent le nouveau PDF, et l'ancien QR code reste accepté
+ * au contrôle d'accès (empreintesPrecedentes). Aucun message n'est renvoyé aux clients.
+ */
+const ACTION_PROGRAMME = 'billets : programme complet des séances ajouté (page 2)';
+
+export async function ajouterProgrammeAuxBillets(payload: Payload): Promise<void> {
+  const deja = await payload.count({ collection: 'journal-actions', where: { action: { equals: ACTION_PROGRAMME } } });
+  if (deja.totalDocs > 0) return;
+  const { docs } = await payload.find({ collection: 'titulaires', depth: 0, limit: 100000, pagination: false });
+  const nombreDeSeances = new Map<string, number>();
+  const regeneres: string[] = [];
+  const erreurs: string[] = [];
+  for (const t of docs) {
+    const cle = `${t.produit}:${t.variante}`;
+    if (!nombreDeSeances.has(cle)) nombreDeSeances.set(cle, (await plateformesDe(payload, Number(t.produit), Number(t.variante))).length);
+    if ((nombreDeSeances.get(cle) ?? 0) <= 3) continue;
+    try {
+      await regenererBillet(payload, t.id, 'programme complet des séances ajouté');
+      regeneres.push(t.numeroBillet);
+    } catch (err) {
+      erreurs.push(`${t.numeroBillet} : ${(err as Error).message}`);
+    }
+  }
+  await payload.create({
+    collection: 'journal-actions',
+    data: { action: ACTION_PROGRAMME, collection: 'titulaires', details: { regeneres: regeneres.length, numeros: regeneres, erreurs } },
+  });
+  payload.logger.info(`Programme complet ajouté à ${regeneres.length} billet(s)${erreurs.length ? ` ; ${erreurs.length} erreur(s) : ${erreurs.join(' ; ')}` : ''}.`);
 }
 
 export async function emettre(payload: Payload, commandeId: number): Promise<void> {
