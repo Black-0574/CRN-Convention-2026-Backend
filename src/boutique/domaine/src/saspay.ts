@@ -47,6 +47,8 @@ export interface InformationsPaiement {
   idTransaction: string;
   debiteXAF: number | null;
   netXAF: number | null;
+  /** Nom du réseau Mobile Money (ex. « Airtel Money »), si SasPay l'indique. */
+  reseau: string | null;
   detail: string;
 }
 
@@ -86,6 +88,8 @@ export class SasPay implements PaymentProvider {
   private readonly appeler: typeof fetch;
   private readonly maintenant: () => number;
   private readonly informationsConnues = new Map<string, InformationsPaiement>();
+  /** Noms des réseaux Mobile Money (`GET /networks/{id}/`), par identifiant. */
+  private readonly nomsReseaux = new Map<string, string>();
 
   constructor(private readonly config: ConfigSasPay) {
     if (!/^sk_(test|live)_/.test(config.cleApi)) throw new Error('Clé API SasPay absente ou invalide (sk_test_… ou sk_live_…).');
@@ -152,7 +156,7 @@ export class SasPay implements PaymentProvider {
     if (s.status === 'PAID' || s.transaction_status === 'SUCCESS') {
       // Livraison seulement si la transaction elle-même est vérifiée SUCCESS.
       if (!s.transaction_id) return 'en_attente';
-      const t = await this.requete<{ status?: string; debited_amount?: string; net_amount?: string; client_fee?: string }>(
+      const t = await this.requete<{ status?: string; debited_amount?: string; net_amount?: string; client_fee?: string; network?: string | null }>(
         'GET',
         `/payments/${encodeURIComponent(s.transaction_id)}/verify/`,
       );
@@ -160,11 +164,14 @@ export class SasPay implements PaymentProvider {
       const debite = entier(t.debited_amount);
       const net = entier(t.net_amount);
       const frais = entier(t.client_fee);
+      // Opérateur (1er décembre 2026) : réseau du paiement, pour la répartition des encaissements.
+      const reseau = await this.nomReseau(t.network);
       this.informationsConnues.set(referenceExterne, {
         idTransaction: s.transaction_id,
         debiteXAF: debite,
         netXAF: net,
-        detail: [`SasPay ${s.transaction_id}`, debite !== null && `débité ${fcfa(debite)}`, net !== null && `net reçu ${fcfa(net)}`, frais ? `frais SasPay ${fcfa(frais)}` : null]
+        reseau,
+        detail: [`SasPay ${s.transaction_id}`, reseau && `Réseau ${reseau}`, debite !== null && `débité ${fcfa(debite)}`, net !== null && `net reçu ${fcfa(net)}`, frais ? `frais SasPay ${fcfa(frais)}` : null]
           .filter(Boolean)
           .join(' · '),
       });
@@ -172,6 +179,30 @@ export class SasPay implements PaymentProvider {
     }
     if (s.status === 'EXPIRED' || s.status === 'CANCELLED') return 'echouee';
     return 'en_attente';
+  }
+
+  /**
+   * Nom du réseau Mobile Money (`GET /networks/{id}/`, champ `name`), mis en cache ; `null` si
+   * l'identifiant manque ou si la lecture échoue (le paiement n'en dépend pas).
+   */
+  async nomReseau(id: string | null | undefined): Promise<string | null> {
+    if (!id) return null;
+    const connu = this.nomsReseaux.get(id);
+    if (connu) return connu;
+    try {
+      const r = await this.requete<{ name?: string }>('GET', `/networks/${encodeURIComponent(id)}/`);
+      if (!r.name) return null;
+      this.nomsReseaux.set(id, r.name);
+      return r.name;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Réseau d'un paiement déjà vérifié (rattrapage des paiements antérieurs au 1er décembre 2026). */
+  async reseauDuPaiement(idTransaction: string): Promise<string | null> {
+    const t = await this.requete<{ status?: string; network?: string | null }>('GET', `/payments/${encodeURIComponent(idTransaction)}/verify/`);
+    return t.status === 'SUCCESS' ? this.nomReseau(t.network) : null;
   }
 
   /** Informations du dernier paiement vérifié pour cette session (après `statut` → payée). */

@@ -53,6 +53,7 @@ import { urlBackOffice } from './src/boutique/lib/urls';
 import { ajouterTeeShirtsGammes, appliquerHorairesDu12Decembre, kitTeeShirtAuChoix, mettreEnVenteTeeShirtsGammes, retirerTailleSTeeShirts, appliquerPrixArticlesAnnonces, installerPointsRelais, seedBoutique } from './src/boutique/seed';
 import { mentionControleAgeProduits } from './src/boutique/lib/controle-age';
 import { purgerVentesDeTest, supprimerCommandesDeTest } from './src/boutique/purge-ventes';
+import { rattraperReseauxSasPay } from './src/boutique/lib/reseaux-saspay';
 
 if (process.env.BOUTIQUE_DEMO === '1' && process.env.NODE_ENV === 'production') {
   throw new Error('BOUTIQUE_DEMO=1 est réservé au développement local : refusé en production.');
@@ -191,6 +192,11 @@ export default buildConfig({
       } catch (err) {
         payload.logger.error(`Suppression des commandes de test interrompue : ${(err as Error).message}`);
       }
+      // Paiements SasPay déjà encaissés : opérateur relu chez SasPay pour la répartition des
+      // encaissements (1er décembre 2026), une seule fois, sans bloquer le démarrage.
+      void rattraperReseauxSasPay(payload).catch((err) =>
+        payload.logger.error(`Opérateurs des paiements SasPay non rattrapés : ${(err as Error).message}`),
+      );
       // Billets déjà émis : programme complet des séances en page 2 (30 novembre 2026), une seule
       // fois, sans bloquer le démarrage.
       void ajouterProgrammeAuxBillets(payload).catch((err) =>

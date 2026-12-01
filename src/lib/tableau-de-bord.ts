@@ -6,6 +6,7 @@
  */
 import type { Payload } from 'payload';
 
+import { repartirEncaissements, type Repartition } from '../boutique/domaine/src/index.ts';
 import type { Role } from '../boutique/lib/acces';
 import { catalogue } from '../boutique/lib/catalogue';
 import { tableau, type Tableau } from '../boutique/lib/tableau';
@@ -47,6 +48,8 @@ export interface DonneesTableau {
   activite: Activite[];
   comptes: { nom: string; role: string; statut: string; derniereConnexion: string | null }[];
   derniersScans: { quand: string; seance: string; resultat: string; poste: string }[];
+  /** Encaissements par moyen de paiement et par opérateur (administrateur, opérations, comptabilité). */
+  encaissements: Repartition | null;
 }
 
 const montant = (detail: string | null | undefined, cle: string) => {
@@ -80,6 +83,16 @@ export async function donneesTableau(payload: Payload, role: Role): Promise<Donn
       netConnu = true;
     }
   }
+  // Répartition des encaissements (1er décembre 2026) : SasPay par réseau, code marchand par
+  // opérateur, espèces, préventes à part.
+  const voitEncaissements = role === 'admin' || role === 'comptabilite' || role === 'operations';
+  const encaissements = voitEncaissements
+    ? repartirEncaissements(
+        commandes
+          .filter((c) => c.statut === 'payee')
+          .map((c) => ({ totalXAF: c.totalXAF, moyen: c.paiement?.moyen, prestataire: c.paiement?.prestataire, detail: c.paiement?.detail, operateurCodeMarchand: c.codeMarchand?.operateur })),
+      )
+    : null;
   const dernieresCommandes = commandes.slice(0, 6).map((c) => ({
     numero: c.numero,
     client: [c.prenom, c.nom].filter(Boolean).join(' '),
@@ -198,5 +211,6 @@ export async function donneesTableau(payload: Payload, role: Role): Promise<Donn
     activite,
     comptes,
     derniersScans,
+    encaissements,
   };
 }

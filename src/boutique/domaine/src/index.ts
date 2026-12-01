@@ -8,3 +8,4 @@ export * from './droits.ts';
 export * from './paiements.ts';
 export * from './saspay.ts';
 export * from './whatsapp.ts';
+export * from './encaissements.ts';

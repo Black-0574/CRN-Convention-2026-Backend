@@ -1121,3 +1121,47 @@ label.field-label:not(.unstyled) {
 .envoi-billets .copier-message label { display: grid; gap: 6px; font-weight: 700; }
 .envoi-billets__message { min-height: 180px; padding: 12px; font: inherit; font-size: 16px; border: 1px solid #D8D4CB; border-radius: 10px; background: #FFFFFF; resize: vertical; }
 .envoi-billets .copier-message button { justify-self: start; }
+
+/* Encaissements par moyen de paiement et par opérateur (1er décembre 2026). */
+.crn-tdb-encaissements td:nth-child(2),
+.crn-tdb-encaissements td:nth-child(3),
+.crn-tdb-encaissements th:nth-child(2),
+.crn-tdb-encaissements th:nth-child(3) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.crn-tdb-encaissements__moyen td {
+  color: var(--crn-bleu-nuit);
+  font-weight: 700;
+}
+
+.crn-tdb-encaissements__operateur td:first-child {
+  padding-left: 28px;
+}
+
+.crn-tdb-encaissements__operateur td {
+  color: var(--crn-noir);
+}
+
+.crn-tdb-encaissements__total td {
+  border-top: 2px solid var(--crn-bleu-nuit);
+  color: var(--crn-bleu-nuit);
+  font-weight: 700;
+}
+
+.crn-tdb-encaissements__hors td {
+  color: var(--crn-gris);
+}
+
+.crn-tdb-sous-titre {
+  margin: 24px 0 8px;
+  color: var(--crn-bleu-nuit);
+  font-size: 18px;
+}
+
+.crn-tdb-note {
+  margin: 16px 0 0;
+  color: var(--crn-gris);
+  font-size: 16px;
+}
