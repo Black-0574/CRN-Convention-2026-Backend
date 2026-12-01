@@ -103,7 +103,11 @@ export default buildConfig({
       afterNavLinks: ['/components/admin/Menu#CompteMenu'],
       // Tableau de bord par rôle (7 novembre 2026), à la place de l'accueil par défaut.
       views: {
-        dashboard: { Component: '/components/admin/TableauDeBord#TableauDeBord' },
+        // Rapports financiers (1er décembre 2026) : encaissements par moyen, opérateur et période.
+        rapportsFinanciers: { Component: '/components/admin/RapportsFinanciers#RapportsFinanciers', path: '/rapports-financiers', exact: true },
+        // Chemin exact obligatoire dès qu'une vue personnalisée existe : Payload parcourt toutes
+        // les vues pour trouver celle d'une adresse, et une vue sans chemin le fait échouer.
+        dashboard: { Component: '/components/admin/TableauDeBord#TableauDeBord', path: '/', exact: true },
       },
     },
   },

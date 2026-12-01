@@ -94,6 +94,115 @@ const ajouter = (l: LigneRepartition, montant: number) => {
 const rang = (libelle: string) => (libelle === AIRTEL ? 0 : libelle === MOOV ? 1 : libelle === CARTE ? 3 : libelle === NON_PRECISE ? 4 : 2);
 const trier = (l: LigneRepartition[]) => l.sort((a, b) => rang(a.libelle) - rang(b.libelle) || b.montantXAF - a.montantXAF);
 
+// ——— Rapports financiers (1er décembre 2026) : période, filtres, série par jour ———
+
+export type FiltreMoyen = 'tous' | CleMoyen;
+export type FiltreOperateur = 'tous' | 'airtel' | 'moov' | 'autres' | 'non_precise';
+export type PeriodePredefinie = 'aujourdhui' | 'hier' | '7j' | '30j' | 'mois' | 'mois_precedent' | 'tout';
+
+/** Période en jours de Libreville (AAAA-MM-JJ), bornes incluses. */
+export interface Periode {
+  du: string;
+  au: string;
+}
+
+/** Ouverture de la billetterie : début de « Depuis l'ouverture ». */
+export const OUVERTURE_VENTES = '2026-10-25';
+
+const DECALAGE_LIBREVILLE = 3600_000;
+/** Jour de Libreville (AAAA-MM-JJ) d'un instant. */
+export const jourDe = (instant: Date | string) => new Date(new Date(instant).getTime() + DECALAGE_LIBREVILLE).toISOString().slice(0, 10);
+const decaler = (jour: string, jours: number) => new Date(Date.parse(`${jour}T00:00:00Z`) + jours * 86_400_000).toISOString().slice(0, 10);
+const JOUR = /^\d{4}-\d{2}-\d{2}$/;
+
+export function periodePredefinie(p: PeriodePredefinie, maintenant = new Date()): Periode {
+  const auj = jourDe(maintenant);
+  const mois = auj.slice(0, 8);
+  switch (p) {
+    case 'aujourdhui':
+      return { du: auj, au: auj };
+    case 'hier':
+      return { du: decaler(auj, -1), au: decaler(auj, -1) };
+    case '7j':
+      return { du: decaler(auj, -6), au: auj };
+    case '30j':
+      return { du: decaler(auj, -29), au: auj };
+    case 'mois':
+      return { du: `${mois}01`, au: auj };
+    case 'mois_precedent': {
+      const fin = decaler(`${mois}01`, -1);
+      return { du: `${fin.slice(0, 8)}01`, au: fin };
+    }
+    default:
+      return { du: OUVERTURE_VENTES, au: auj };
+  }
+}
+
+/** Période saisie (du, au) ou prédéfinie ; dates invalides ou inversées corrigées. */
+export function lirePeriode(du: string | null | undefined, au: string | null | undefined, predefinie: string | null | undefined, maintenant = new Date()): Periode & { predefinie: PeriodePredefinie | null } {
+  const presets: PeriodePredefinie[] = ['aujourdhui', 'hier', '7j', '30j', 'mois', 'mois_precedent', 'tout'];
+  if (predefinie && presets.includes(predefinie as PeriodePredefinie) && !du && !au) return { ...periodePredefinie(predefinie as PeriodePredefinie, maintenant), predefinie: predefinie as PeriodePredefinie };
+  const defaut = periodePredefinie('tout', maintenant);
+  const d = du && JOUR.test(du) ? du : defaut.du;
+  const a = au && JOUR.test(au) ? au : defaut.au;
+  return d <= a ? { du: d, au: a, predefinie: du || au ? null : 'tout' } : { du: a, au: d, predefinie: null };
+}
+
+export function cleOperateur(c: CommandeEncaissee): Exclude<FiltreOperateur, 'tous'> | null {
+  const op = operateurDe(c);
+  if (op === null) return null;
+  if (op === AIRTEL) return 'airtel';
+  if (op === MOOV) return 'moov';
+  if (op === NON_PRECISE) return 'non_precise';
+  return 'autres';
+}
+
+/** Commandes payées dans la période, du moyen et de l'opérateur demandés. */
+export function filtrerEncaissements<T extends CommandeEncaissee & { payeeA: string }>(
+  commandes: T[],
+  f: { periode: Periode; moyen?: FiltreMoyen; operateur?: FiltreOperateur },
+): T[] {
+  return commandes.filter((c) => {
+    const j = jourDe(c.payeeA);
+    if (j < f.periode.du || j > f.periode.au) return false;
+    if (f.moyen && f.moyen !== 'tous' && moyenDe(c) !== f.moyen) return false;
+    if (f.operateur && f.operateur !== 'tous' && cleOperateur(c) !== f.operateur) return false;
+    return true;
+  });
+}
+
+export interface JourEncaissements {
+  jour: string;
+  commandes: number;
+  montantXAF: number;
+  parMoyen: Record<CleMoyen, number>;
+}
+
+/** Encaissements jour par jour (jours de Libreville), du plus récent au plus ancien. */
+export function encaissementsParJour(commandes: (CommandeEncaissee & { payeeA: string })[]): JourEncaissements[] {
+  const jours = new Map<string, JourEncaissements>();
+  for (const c of commandes) {
+    const j = jourDe(c.payeeA);
+    if (!jours.has(j)) jours.set(j, { jour: j, commandes: 0, montantXAF: 0, parMoyen: { saspay: 0, code_marchand: 0, especes: 0, prevente: 0 } });
+    const l = jours.get(j)!;
+    l.commandes += 1;
+    l.montantXAF += c.totalXAF;
+    l.parMoyen[moyenDe(c)] += c.totalXAF;
+  }
+  return [...jours.values()].sort((a, b) => b.jour.localeCompare(a.jour));
+}
+
+/** Montants SasPay inscrits au détail du paiement (« débité … F CFA · net reçu … · frais SasPay … »). */
+export function montantsSasPay(detail: string | null | undefined): { debiteXAF: number | null; netXAF: number | null; fraisXAF: number | null } {
+  const lire = (cle: string) => {
+    const m = new RegExp(`${cle} ([\\d\\s\\u202f\\u00a0]+) F CFA`).exec(detail ?? '');
+    return m ? Number(m[1]!.replace(/\D/g, '')) : null;
+  };
+  return { debiteXAF: lire('débité'), netXAF: lire('net reçu'), fraisXAF: lire('frais SasPay') };
+}
+
+export const LIBELLES_MOYENS = LIBELLES;
+
 /** Répartition des commandes payées (le filtre sur le statut est fait par l'appelant). */
 export function repartirEncaissements(commandes: CommandeEncaissee[]): Repartition {
   const groupes = new Map<CleMoyen, GroupeRepartition>(

@@ -23,6 +23,7 @@ import { csv, tableau } from './lib/tableau';
 import { reconcilier, reconcilierEnArrierePlan, relireCommande } from './lib/taches';
 import { urlBackOffice, urlSuivi } from './lib/urls';
 import { creerCommande, ErreurVente, type EntreeCommande } from './lib/ventes';
+import { csvRapport, nomExport, rapportEncaissements } from './lib/rapports';
 
 const DEV = process.env.NODE_ENV !== 'production';
 
@@ -531,6 +532,20 @@ export const endpoints: Endpoint[] = [
         contenu = csv(['E-mail', 'Téléphone', 'Finalité', 'Accepté', 'Version', 'Horodatage'], docs.map((c) => [c.email ?? '', c.telephone ?? '', c.finalite, c.accepte ? 'oui' : 'non', c.version, c.createdAt]));
       } else return erreur('Export inconnu.', 404);
       return new Response(contenu, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${type}"` } });
+    },
+  },
+  // Rapports financiers (1er décembre 2026) : export CSV des encaissements filtrés (période,
+  // moyen, opérateur), avec les clients ; administrateur, comptabilité et responsable des opérations.
+  {
+    path: '/boutique/rapports/encaissements.csv',
+    method: 'get',
+    handler: async (req) => {
+      if (!autorise(req, 'comptabilite', 'operations')) return erreur('Accès réservé à l’administrateur, à la comptabilité et au responsable des opérations.', 401);
+      const parametres = Object.fromEntries(new URL(req.url ?? '', 'http://local').searchParams);
+      const rapport = await rapportEncaissements(req.payload, parametres);
+      return new Response(csvRapport(rapport), {
+        headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${nomExport(rapport)}"`, 'Cache-Control': 'no-store' },
+      });
     },
   },
   {

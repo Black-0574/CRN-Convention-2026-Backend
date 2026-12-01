@@ -28,6 +28,8 @@ export function MarqueMenu() {
   const [q, setQ] = useState('');
   const chemin = usePathname();
   const routeur = useRouter();
+  const { user } = useAuth();
+  const voitRapports = ['admin', 'comptabilite', 'operations'].includes((user as { role?: string } | null)?.role ?? '');
 
   // Filtre les rubriques du menu pendant la frappe ; un groupe sans rubrique visible est masqué.
   useEffect(() => {
@@ -75,6 +77,16 @@ export function MarqueMenu() {
       <a className={`nav__link crn-menu-tableau${chemin === '/admin' ? ' active' : ''}`} href="/admin" aria-current={chemin === '/admin' ? 'page' : undefined}>
         Tableau de bord
       </a>
+      {/* Rapports financiers (1er décembre 2026) : administrateur, comptabilité, responsable des opérations. */}
+      {voitRapports && (
+        <a
+          className={`nav__link crn-menu-tableau crn-menu-rapports${chemin === '/admin/rapports-financiers' ? ' active' : ''}`}
+          href="/admin/rapports-financiers"
+          aria-current={chemin === '/admin/rapports-financiers' ? 'page' : undefined}
+        >
+          Rapports financiers
+        </a>
+      )}
     </div>
   );
 }

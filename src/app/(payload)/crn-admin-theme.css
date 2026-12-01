@@ -1165,3 +1165,89 @@ label.field-label:not(.unstyled) {
   color: var(--crn-gris);
   font-size: 16px;
 }
+
+/* Rapports financiers (1er décembre 2026) : lien du menu, filtres, tableaux larges. */
+.crn-menu-rapports {
+  --crn-icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v18h18'/%3E%3Cpath d='M7 15l4-4 3 3 6-6'/%3E%3C/svg%3E");
+}
+
+.crn-rapport-filtres {
+  display: grid;
+  gap: 16px;
+  margin: 0 0 24px;
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--crn-blanc);
+  box-shadow: 0 1px 3px rgba(16, 16, 16, 0.08);
+}
+
+.crn-rapport-periodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crn-rapport-periodes a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--crn-gris-clair);
+  border-radius: 999px;
+  color: var(--crn-bleu-nuit);
+  font-size: 16px;
+  text-decoration: none;
+}
+
+.crn-rapport-periodes a:hover,
+.crn-rapport-periodes a:focus-visible {
+  border-color: var(--crn-bleu-nuit);
+}
+
+.crn-rapport-periodes a.actif {
+  background: var(--crn-bleu-nuit);
+  border-color: var(--crn-bleu-nuit);
+  color: var(--crn-blanc);
+  font-weight: 700;
+}
+
+.crn-rapport-formulaire {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+}
+
+.crn-rapport-formulaire label {
+  display: grid;
+  gap: 6px;
+  color: var(--crn-gris);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.crn-rapport-formulaire input,
+.crn-rapport-formulaire select {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--crn-gris-clair);
+  border-radius: 10px;
+  background: var(--crn-blanc);
+  color: var(--crn-noir);
+  font: inherit;
+  font-weight: 400;
+}
+
+.crn-rapport-defilement {
+  overflow-x: auto;
+}
+
+.crn-rapport-table td,
+.crn-rapport-table th {
+  white-space: nowrap;
+}
+
+/* Rapports financiers : cartes sur toute la largeur (tableaux larges). */
+.crn-rapport .crn-tdb-grille > .crn-tdb-carte {
+  grid-column: 1 / -1;
+}
