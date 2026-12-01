@@ -5,6 +5,8 @@
  */
 import type { Payload } from 'payload';
 
+import { scheduleSiteRebuild } from '../../lib/site-rebuild';
+import { paliersDe } from './catalogue';
 import { prestataire, depot } from './paiement';
 import { expirerReservations } from './ventes';
 
@@ -18,6 +20,16 @@ export function demarrerTachesPlanifiees(payload: Payload): void {
       .then((n) => n && payload.logger.info(`${n} réservation(s) expirée(s) et libérée(s).`))
       .catch((e) => payload.logger.error(`Expiration des réservations : ${(e as Error).message}`));
   }, 60_000).unref();
+  // Bascules tarifaires (1er décembre 2026) : le site statique est republié dès qu'un palier de
+  // prix commence (ex. Pass Convention Intégral à 180 000 F CFA le 1er décembre à 0 h), sans
+  // attendre une modification dans l'admin. Le navigateur recalcule déjà le prix entre-temps.
+  let depuis = new Date();
+  setInterval(() => {
+    const maintenant = new Date();
+    republierAuxBascules(payload, depuis, maintenant)
+      .catch((e) => payload.logger.error(`Bascules tarifaires : ${(e as Error).message}`))
+      .finally(() => (depuis = maintenant));
+  }, 60_000).unref();
   // SasPay recommande de relire le statut en filet de sécurité (webhook perdu ou pas encore
   // configuré) : commandes SasPay en attente relues toutes les 2 minutes.
   if (process.env.PAIEMENT_PRESTATAIRE === 'saspay') {
@@ -27,6 +39,16 @@ export function demarrerTachesPlanifiees(payload: Payload): void {
         .catch((e) => payload.logger.error(`Réconciliation SasPay : ${(e as Error).message}`));
     }, 120_000).unref();
   }
+}
+
+/** Republie le site si un palier de prix d'un produit actif a commencé dans ]depuis, maintenant]. */
+export async function republierAuxBascules(payload: Payload, depuis: Date, maintenant: Date): Promise<boolean> {
+  const { docs } = await payload.find({ collection: 'produits', where: { actif: { equals: true } }, depth: 0, limit: 500, pagination: false });
+  const bascules = docs.flatMap((p) => paliersDe(p).map((pa) => ({ nom: p.nom, debut: pa.debut, prixXAF: pa.prixXAF })));
+  const passees = bascules.filter((b) => b.debut.getTime() > depuis.getTime() && b.debut.getTime() <= maintenant.getTime());
+  if (!passees.length) return false;
+  scheduleSiteRebuild(payload, `nouveau palier : ${passees.map((b) => `${b.nom} ${b.prixXAF} F CFA`).join(', ')}`);
+  return true;
 }
 
 /**
