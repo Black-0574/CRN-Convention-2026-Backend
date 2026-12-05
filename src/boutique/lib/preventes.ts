@@ -7,6 +7,12 @@
  * produit, puis passée « payée » sans nouvel encaissement (moyen « Prévente »). Billets émis et
  * envoyés comme pour un achat en ligne ; places, quotas et articles du kit décomptés normalement ;
  * chaque enregistrement est inscrit au journal des actions et dans « Événements de paiement ».
+ *
+ * 5 décembre 2026 (Commanditaire) : 10 Pass Convention Intégral ont été vendus à 150 000 F CFA
+ * avant la hausse du 1er décembre à 0 h (180 000 F CFA), sans être enregistrés. Seules ces
+ * préventes restent possibles : Pass Convention Intégral à 150 000 F CFA, 10 au plus, comptées à
+ * partir de la mise en place de cette limite (les préventes à 120 000 F CFA ne le sont plus). La
+ * limite est vérifiée par le serveur, les enregistrements étant traités un par un.
  */
 import { formaterXAF } from '../domaine/src/index.ts';
 import type { Payload } from 'payload';
@@ -23,11 +29,44 @@ export const STATUT_EVENEMENT_PREVENTE = 'Prévente enregistrée (payée avant l
 
 const jour = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Africa/Libreville' });
 
+/** Seules préventes autorisées depuis le 5 décembre 2026 (voir l'en-tête). */
+export const PREVENTES_AUTORISEES = {
+  slug: 'pass-convention-integral',
+  prixXAF: 150_000,
+  limite: 10,
+  /** Début du décompte : mise en place de la limite (5 décembre 2026, 18 h 55 à Libreville). */
+  depuis: '2026-12-05T17:55:00.000Z',
+} as const;
+
+export interface QuotaPreventes {
+  limite: number;
+  utilisees: number;
+  restantes: number;
+}
+
+/** Préventes du Pass Convention Intégral à 150 000 F CFA enregistrées depuis la mise en place de la limite. */
+export async function quotaPreventes(payload: Payload): Promise<QuotaPreventes> {
+  const integral = (await payload.find({ collection: 'produits', where: { slug: { equals: PREVENTES_AUTORISEES.slug } }, limit: 1, depth: 0 })).docs[0];
+  const { docs } = await payload.find({
+    collection: 'commandes',
+    where: { 'paiement.prestataire': { equals: PRESTATAIRE_PREVENTE }, statut: { equals: 'payee' }, createdAt: { greater_than_equal: PREVENTES_AUTORISEES.depuis } },
+    depth: 0,
+    limit: 1000,
+    pagination: false,
+  });
+  const idDe = (v: unknown) => (typeof v === 'object' && v !== null ? (v as { id: number }).id : Number(v));
+  const utilisees = docs.reduce(
+    (n, c) => n + (c.lignes ?? []).filter((l) => !l.kitDe && integral && idDe(l.produit) === integral.id && l.prixUnitaireXAF === PREVENTES_AUTORISEES.prixXAF).reduce((q, l) => q + l.quantite, 0),
+    0,
+  );
+  return { limite: PREVENTES_AUTORISEES.limite, utilisees, restantes: Math.max(0, PREVENTES_AUTORISEES.limite - utilisees) };
+}
+
 /** Produits nominatifs proposés en prévente, avec leurs tarifs et les choix du kit (tee-shirt). */
 export async function optionsPreventes(payload: Payload) {
   const { docs } = await payload.find({
     collection: 'produits',
-    where: { type: { in: ['pass', 'ticket'] }, reserveTests: { not_equals: true } },
+    where: { slug: { equals: PREVENTES_AUTORISEES.slug }, reserveTests: { not_equals: true } },
     sort: 'ordre',
     depth: 1,
     limit: 200,
@@ -50,14 +89,16 @@ export async function optionsPreventes(payload: Payload) {
       nom: p.nom,
       varianteId: variante.id,
       // Plusieurs tarifs : date de début de chacun (« à partir du 1er novembre »).
-      tarifs: paliersDe(p).map((t, i) => {
-        const du = paliers.length > 1 ? paliers[i]?.du?.slice(0, 10) : undefined;
-        return { prixXAF: t.prixXAF, libelle: `${formaterXAF(t.prixXAF)}${du ? ` (à partir du ${jour.format(new Date(`${du}T12:00:00Z`)).replace(/^1 /, '1er ')})` : ''}` };
-      }),
+      tarifs: paliersDe(p)
+        .map((t, i) => {
+          const du = paliers.length > 1 ? paliers[i]?.du?.slice(0, 10) : undefined;
+          return { prixXAF: t.prixXAF, libelle: `${formaterXAF(t.prixXAF)}${du ? ` (à partir du ${jour.format(new Date(`${du}T12:00:00Z`)).replace(/^1 /, '1er ')})` : ''}` };
+        })
+        .filter((t) => t.prixXAF === PREVENTES_AUTORISEES.prixXAF),
       kit,
     });
   }
-  return { produits };
+  return { produits, quota: await quotaPreventes(payload) };
 }
 
 export interface SaisiePrevente {
@@ -92,11 +133,27 @@ async function doublon(payload: Payload, s: SaisiePrevente): Promise<string | nu
   return trouvees[0]?.numero ?? null;
 }
 
-export async function enregistrerPrevente(payload: Payload, s: SaisiePrevente, agent: { id: number; nom: string }) {
+// Enregistrements traités un par un : deux saisies simultanées ne peuvent pas dépasser la limite.
+let file: Promise<unknown> = Promise.resolve();
+
+export function enregistrerPrevente(payload: Payload, s: SaisiePrevente, agent: { id: number; nom: string }) {
+  const suite = file.then(() => enregistrerUnePrevente(payload, s, agent));
+  file = suite.catch(() => undefined);
+  return suite;
+}
+
+async function enregistrerUnePrevente(payload: Payload, s: SaisiePrevente, agent: { id: number; nom: string }) {
   const produit = (await payload.findByID({ collection: 'produits', id: Number(s.produitId), depth: 0 }).catch(() => null)) as Produit | null;
   if (!produit || (produit.type !== 'pass' && produit.type !== 'ticket')) throw new ErreurVente('Choisissez un pass ou un ticket.');
   const prixXAF = Number(s.prixXAF);
   if (!Number.isInteger(prixXAF) || prixXAF <= 0) throw new ErreurVente('Indiquez le prix payé.');
+  if (produit.slug !== PREVENTES_AUTORISEES.slug || prixXAF !== PREVENTES_AUTORISEES.prixXAF) {
+    throw new ErreurVente(`Seules les préventes du Pass Convention Intégral à ${formaterXAF(PREVENTES_AUTORISEES.prixXAF)} sont possibles.`, 409);
+  }
+  const quota = await quotaPreventes(payload);
+  if (quota.restantes <= 0) {
+    throw new ErreurVente(`Limite atteinte : les ${quota.limite} préventes du Pass Convention Intégral à ${formaterXAF(PREVENTES_AUTORISEES.prixXAF)} sont déjà enregistrées.`, 409);
+  }
   if (chiffres(texte(s.telephone)).length >= 6 && !s.confirmerDoublon) {
     const existante = await doublon(payload, s);
     if (existante) throw new ErreurVente(`Prévente déjà enregistrée pour ${texte(s.prenom)} ${texte(s.nom)} (commande ${existante}).`, 409);
@@ -133,7 +190,7 @@ export async function enregistrerPrevente(payload: Payload, s: SaisiePrevente, a
       paiement: {
         prestataire: PRESTATAIRE_PREVENTE,
         moyen: 'prevente',
-        detail: `Prévente payée avant l’ouverture${reference ? ` — ${reference}` : ''}`,
+        detail: `Prévente au tarif de ${formaterXAF(prixXAF)}, vendue avant la hausse du 1er décembre${reference ? ` — ${reference}` : ''}`,
         payeeA,
         encaissePar: agent.nom,
         encaisseParId: agent.id,

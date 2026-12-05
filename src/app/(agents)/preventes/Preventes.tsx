@@ -6,6 +6,9 @@
   par un ou en collant la liste depuis un tableur : la commande est créée au prix réellement payé
   (l'un des tarifs du produit), sans nouvel encaissement ; les billets sont aussitôt émis et
   envoyés par e-mail, et par WhatsApp d'un toucher.
+  5 décembre 2026 : seules les 10 préventes du Pass Convention Intégral à 150 000 F CFA (vendues
+  avant la hausse du 1er décembre) restent possibles ; la page affiche celles qui restent et se
+  bloque à zéro (limite vérifiée par le serveur).
 */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -14,6 +17,7 @@ import { lienWhatsApp, numeroWhatsApp } from '../../../boutique/domaine/src/what
 import { CopierMessage } from '../../../components/CopierMessage';
 
 type Produit = { id: number; nom: string; tarifs: { prixXAF: number; libelle: string }[]; kit: { article: string; choix: string[] }[] };
+type Quota = { limite: number; utilisees: number; restantes: number };
 type Canal = 'email' | 'whatsapp' | 'email_whatsapp';
 type Saisie = { prenom: string; nom: string; telephone: string; email: string; canalBillets: Canal; choixKit: string; reference: string };
 type Resultat = {
@@ -46,6 +50,7 @@ export function Preventes() {
   const [etat, setEtat] = useState<'chargement' | 'connexion' | 'pret'>('chargement');
   const [messageConnexion, setMessageConnexion] = useState('');
   const [produits, setProduits] = useState<Produit[]>([]);
+  const [quota, setQuota] = useState<Quota | null>(null);
   const [produitId, setProduitId] = useState<number | null>(null);
   const [prixXAF, setPrixXAF] = useState<number | null>(null);
   const [saisie, setSaisie] = useState<Saisie>(vide);
@@ -74,8 +79,9 @@ export function Preventes() {
       return setErreur('Réseau indisponible : vérifiez la connexion du poste, puis réessayez.');
     }
     if (res.status === 401 || res.status === 403) return setEtat('connexion');
-    const d: { produits: Produit[] } = await res.json();
+    const d: { produits: Produit[]; quota?: Quota } = await res.json();
     setProduits(d.produits);
+    setQuota(d.quota ?? null);
     const premier = d.produits[0];
     if (premier) {
       setProduitId(premier.id);
@@ -162,6 +168,7 @@ export function Preventes() {
   };
 
   const suivante = () => {
+    void charger();
     setResultat(null);
     setSaisie(vide);
     setCriteresKit([]);
@@ -208,9 +215,12 @@ export function Preventes() {
       }
     }
     setImportEnCours(false);
+    void charger();
   };
 
   const valides = lignesImport?.filter((l) => !l.probleme && l.etat !== 'ok' && l.etat !== 'doublon').length ?? 0;
+  const restantes = quota?.restantes ?? 0;
+  const epuise = quota !== null && restantes <= 0;
   const lienWa = resultat ? lienWhatsApp(numeroWhatsApp(numeroWa), resultat.message) : '';
   const libelleEtat: Record<LigneImport['etat'], string> = { attente: 'À enregistrer', en_cours: 'Enregistrement…', ok: 'Enregistrée', erreur: 'Refusée', doublon: 'Déjà enregistrée' };
 
@@ -221,7 +231,7 @@ export function Preventes() {
         <p>Convention CRN 2026 — COM Boutique</p>
       </header>
       <main className="scan caisse">
-        <h1>Préventes — pass payés avant l’ouverture</h1>
+        <h1>Préventes — Pass Convention Intégral à 150 000 F CFA</h1>
 
         {etat === 'connexion' && (
           <form className="carte-scan" onSubmit={connecter}>
@@ -243,7 +253,16 @@ export function Preventes() {
           </form>
         )}
 
-        {etat === 'pret' && !resultat && (
+        {etat === 'pret' && quota && (
+          <p className="caisse__journee" role="status">
+            <strong>
+              {epuise ? `Les ${quota.limite} préventes sont enregistrées : plus aucune prévente n’est possible.` : `Préventes restantes : ${restantes} sur ${quota.limite}`}
+            </strong>{' '}
+            ({quota.utilisees} enregistrée{quota.utilisees > 1 ? 's' : ''}). Uniquement les Pass Convention Intégral vendus 150 000 F CFA avant la hausse du 1er décembre.
+          </p>
+        )}
+
+        {etat === 'pret' && !resultat && !epuise && (
           <>
             <p className="caisse__journee">
               Aucun paiement n’est demandé : la commande est créée au prix payé lors de la prévente, puis les billets sont émis et envoyés. Chaque enregistrement est inscrit à votre nom.{' '}
@@ -434,11 +453,16 @@ export function Preventes() {
                   <p className="caisse__detail">
                     {lignesImport.filter((l) => l.etat === 'ok').length} enregistrée(s) · {lignesImport.filter((l) => l.probleme).length} à corriger · {valides} à enregistrer
                   </p>
+                  {valides > restantes && (
+                    <p className="message" role="alert">
+                      {valides} prévente(s) à enregistrer, mais il n’en reste que {restantes} : retirez des lignes de la liste avant d’enregistrer.
+                    </p>
+                  )}
                   {valides > 0 && produit && prixXAF && (
                     <button
                       className="bouton bouton--large"
                       type="button"
-                      disabled={importEnCours}
+                      disabled={importEnCours || valides > restantes}
                       onClick={() => {
                         if (window.confirm(`Enregistrer ${valides} prévente(s) de ${produit.nom} à ${formaterXAF(prixXAF)} ? Les billets seront émis et envoyés.`)) importer();
                       }}
